@@ -1,0 +1,129 @@
+networks:
+  transcendence-net:
+    driver: bridge
+
+volumes:
+  auth-db:
+  user-db:
+  game-db:
+  match-db:
+  user-uploads:
+  frontend-static:
+
+services:
+  # API Gateway - Only exposed service
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+#      - "80:80"      # HTTP redirect to HTTPS
+      - "3000:3000"  # HTTPS on port 3000
+    networks:
+      - transcendence-net
+    volumes:
+      - ./services/api-gateway/src:/app/src:ro        # Read-only: prevents container from modifying source code
+      - frontend-static:/app/frontend:ro              # Read-only: static files from frontend build
+    env_file:
+      # - ./.env_duckdns                                  # Load dynamic domain from DuckDNS update script
+      - ./services/api-gateway/.env_gateway
+    depends_on:
+      - auth-service
+      - user-service
+      - game-service
+      - match-service
+      - frontend
+
+  # Frontend - TypeScript SPA with Tailwind CSS (Static files only)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    restart: unless-stopped
+    networks:
+      - transcendence-net
+
+    volumes:
+      - frontend-static:/app/dist                     # Share built static files with API Gateway
+
+  # Auth Service - JWT Authentication
+  auth-service:
+    build:
+      context: ./services/auth-service
+      dockerfile: Dockerfile
+    container_name: auth
+    restart: unless-stopped
+    networks:
+      - transcendence-net
+    volumes:
+      - ./services/auth-service/src:/app/src:ro       # Read-only: prevents container from modifying source code
+      - auth-db:/app/database                         # Read-write: database needs to be writable
+    env_file:
+      # - ./.env_duckdns                                  # Load dynamic domain from DuckDNS update script
+      - ./services/auth-service/.env_authserv
+
+  # User Service - Profile management
+  user-service:
+    build:
+      context: ./services/user-service
+      dockerfile: Dockerfile
+    container_name: user
+    restart: unless-stopped
+    networks:
+      - transcendence-net
+    volumes:
+      - ./services/user-service/src:/app/src:ro       # Read-only: prevents container from modifying source code
+      - auth-db:/app/database                         # Shared DB with auth-service
+      # - user-uploads:/app/uploads                     # Read-write: file uploads need to be writable
+      - ./services/user-service/uploads:/app/uploads   # Debug: bind mount to host for uploads
+    env_file:
+      # - ./.env_duckdns                                  # Load dynamic domain from DuckDNS update script
+      - ./services/user-service/.env_userserv
+    depends_on:
+      - auth-service
+
+  # Game Service - Pong logic + WebSockets
+  game-service:
+    build:
+      context: ./services/game-service
+      dockerfile: Dockerfile
+    container_name: game
+    restart: unless-stopped
+    ports:
+      - "3003:3003"  # HTTP for internal Docker communication
+      - "3005:3005"  # HTTPS for external access
+    networks:
+      - transcendence-net
+    volumes:
+      - ./services/game-service/src:/app/src:ro       # Read-only: prevents container from modifying source code
+      - game-db:/app/database                         # Read-write: database needs to be writable
+    env_file:
+      # - ./.env_duckdns                                  # Load dynamic domain from DuckDNS update script
+      - ./services/game-service/.env_gameserv
+    depends_on:
+      - auth-service
+      - user-service
+
+  # Match Service - History/statistics
+  match-service:
+    build:
+      context: ./services/match-service
+      dockerfile: Dockerfile
+    container_name: match
+    restart: unless-stopped
+    networks:
+      - transcendence-net
+    volumes:
+      - ./services/match-service/src:/app/src:ro      # Read-only: prevents container from modifying source code
+      - match-db:/app/database                        # Read-write: database needs to be writable
+    env_file:
+      # - ./.env_duckdns                                  # Load dynamic domain from DuckDNS update script
+      - ./services/match-service/.env_matchserv
+    depends_on:
+      - auth-service
+      - user-service
+      - game-service
+

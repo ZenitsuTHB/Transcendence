@@ -1,0 +1,6 @@
+envs_folder/
+services/api-gateway/.env_gateway
+services/auth-service/.env_authserv
+services/game-service/.env_gameserv
+services/match-service/.env_matchserv
+services/user-service/.env_userserv
